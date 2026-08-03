@@ -3,3 +3,16 @@ __pycache__/
 *.pyc
 dist/
 build/
+
+# Node / Vite (3D game)
+node_modules/
+.vite/
+*.local
+
+# Hook-generated state, not project content.
+# `.claude/task-state/` holds branch-ensured markers and touched-file lists written by the
+# PostToolUse hooks; `tests/.done-check-state/` is the done-check runner's "already logged this"
+# bookkeeping. The durable evidence those runs produce lives in LOG.md and TASKS.md, which ARE
+# tracked — these directories are just scratch so the hooks don't repeat themselves.
+.claude/task-state/
+tests/.done-check-state/

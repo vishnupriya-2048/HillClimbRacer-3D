@@ -1,5 +1,13 @@
 # Hill Climb Racer - Complete Development Prompt
 
+> **Historical document — the implementation diverged from this spec.**
+> This is the *original build prompt*, kept as a record of what was specified. It calls for
+> the **Arcade** framework throughout; the game as actually built uses **pygame**
+> (`hill_climb_racer/requirements.txt` pins `pygame==2.5.2`, and `main.py`/`vehicle.py`
+> both `import pygame`). Arcade is not installed and not used.
+> Treat the *design* here as authoritative and the *API/framework* details as superseded.
+> See `CLAUDE.md` for the real stack and `scars.md` SCAR-2 for how the docs drifted.
+
 ## Overview
 A 2D procedurally-generated hill climbing racing game built in pure Python using the Arcade game framework. Players navigate a car up and down increasingly difficult terrain without flipping, managing fuel and speed.
 

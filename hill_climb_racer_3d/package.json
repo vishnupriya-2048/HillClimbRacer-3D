@@ -1,0 +1,22 @@
+{
+  "name": "hill-climb-racer-3d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "3D rewrite of Hill Climb Racer (Three.js + TypeScript). The 2D pygame original lives in ../hill_climb_racer.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "simplex-noise": "^4.0.3",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.180.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.1.0"
+  }
+}

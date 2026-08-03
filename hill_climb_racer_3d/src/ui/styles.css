@@ -1,0 +1,24 @@
+/* M1 is canvas-only. The HUD and start/game-over screens arrive in M6. */
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #0b1622;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* The canvas is the only interactive surface, so suppress the browser's
+     touch gestures over it rather than letting a drag scroll the page. */
+  touch-action: none;
+}

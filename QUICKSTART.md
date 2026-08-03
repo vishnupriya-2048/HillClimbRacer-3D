@@ -63,9 +63,9 @@ rise = 150
 ```
 
 ### Change car color
-Edit `vehicle.py`, find line with `arcade.color.ORANGE`, change to:
+Edit `vehicle.py:165`, which defines the body colour as an RGB tuple:
 ```python
-arcade.color.BLUE
+ORANGE = (255, 165, 0)   # change to (0, 0, 255) for blue
 ```
 
 ### Make game faster/slower
@@ -96,7 +96,9 @@ self.vx += 0.2  # Slower
 | `physics.py` | ~20 lines | Constants |
 | **Total** | **~620 lines** | Complete working game |
 
-**Arcade** is the only dependency (handles all rendering/input).
+**pygame** is the only runtime dependency (handles all rendering/input). `requirements.txt`
+also pins Pillow and PyInstaller, which are for image support and packaging, not for running
+the game.
 
 ---
 

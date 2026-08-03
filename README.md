@@ -1,6 +1,9 @@
 # Hill Climb Racer - Complete Python Game
 
-A procedurally-generated hill climbing racing game built with Python and Arcade.
+A procedurally-generated hill climbing racing game built with Python and **pygame**.
+
+> There is also a 3D rewrite in progress under `hill_climb_racer_3d/` (TypeScript +
+> Three.js). See `CLAUDE.md` for both stacks.
 
 ## Project Structure
 
@@ -111,16 +114,17 @@ segment_type = random.choice([
 Edit `vehicle.py` in `draw()` method:
 
 ```python
-# Change car color
-arcade.draw_rectangle_filled(
-    screen_x, screen_y, CAR_WIDTH, CAR_HEIGHT,
-    arcade.color.BLUE  # Change color here
-)
+# The car is drawn onto its own Surface, then rotated.
+# Change car body colour (ORANGE -> BLUE):
+pygame.draw.rect(car_surface, BLUE, (0, 0, CAR_WIDTH, CAR_HEIGHT))
 
-# Change window color
-arcade.draw_rectangle_filled(
-    screen_x - 8, screen_y - 2, 16, 12,
-    (255, 100, 100, 200)  # Change window color
+# Change the outline colour / thickness (the trailing 3 is the border width):
+pygame.draw.rect(car_surface, RED, (0, 0, CAR_WIDTH, CAR_HEIGHT), 3)
+
+# Change the window colour:
+pygame.draw.rect(
+    car_surface, LIGHT_BLUE,
+    (CAR_WIDTH // 2 - 8, CAR_HEIGHT // 2 - 6, 16, 12)
 )
 ```
 
@@ -195,13 +199,16 @@ Place `icon.ico` in project folder before running PyInstaller command above.
 
 ```python
 # In main.py
-import arcade
+import pygame
 
-# Load sound in setup():
-self.accelerate_sound = arcade.load_sound("accelerate.wav")
+# Initialise the mixer alongside pygame.init():
+pygame.mixer.init()
 
-# Play in vehicle.py when accelerating:
-arcade.play_sound(self.accelerate_sound)
+# Load sound in __init__():
+self.accelerate_sound = pygame.mixer.Sound("accelerate.wav")
+
+# Play when accelerating:
+self.accelerate_sound.play()
 ```
 
 ### Add fuel pickups
@@ -231,7 +238,7 @@ if self.vehicle_type == 'heavy':
 
 ## Troubleshooting
 
-### "ModuleNotFoundError: No module named 'arcade'"
+### "ModuleNotFoundError: No module named 'pygame'"
 ```bash
 pip install -r requirements.txt
 ```
