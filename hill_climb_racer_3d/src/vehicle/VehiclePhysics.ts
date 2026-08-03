@@ -4,13 +4,18 @@ import {
   ATTITUDE_HALF_LIFE,
   BOUNCE_ENERGY_LOSS,
   BRAKE_ACCEL,
+  BRANCH_HIT_SPEED_RETAIN,
   ENGINE_ACCEL,
   FLIP_ANGLE_THRESHOLD,
   FLIP_GRACE_TIME,
   GRAVITY,
+  JUMP_COOLDOWN,
+  JUMP_IMPULSE,
   LEAN_TORQUE,
   MAX_SPEED,
   MIN_SPEED,
+  OBSTACLE_COLLISION_GRACE,
+  OBSTACLE_SEPARATION,
   ROLLING_FRICTION,
   SPRING_CONSTANT,
   STEER_FALLOFF_SPEED,
@@ -20,11 +25,19 @@ import {
   SUSPENSION_MAX_TRAVEL,
   SUSPENSION_REST_LENGTH,
   TRACK_WIDTH,
+  TREE_HIT_SPEED_RETAIN,
   VEHICLE_START_X,
   VEHICLE_START_Z,
   WHEELBASE,
   WHEEL_RADIUS,
 } from '../core/constants'
+import {
+  undersideHeight,
+  VEHICLE_FOOTPRINT_RADIUS,
+  type Obstacle,
+  type ObstacleKind,
+  type ObstacleQuery,
+} from '../obstacles/collision'
 import type { HeightSampler } from '../terrain/HeightSampler'
 import { clamp, smoothingFactor } from '../utils/MathUtils'
 
@@ -34,6 +47,8 @@ export interface VehicleInputState {
   brake: number
   steer: number
   lean: number
+  /** Held state of the jump key. The rising edge is what triggers a jump, not the hold. */
+  jump: boolean
 }
 
 /**
@@ -112,8 +127,49 @@ export class VehiclePhysics {
   flipped = false
   grounded = false
 
+  /**
+   * Kind of the most recent obstacle collision, or null if there has not been one.
+   *
+   * A latch, not a per-step flag: it is here for the HUD's crash feedback and for M6, both of
+   * which want "what did we last hit", and clearing it every step would make it unreadable by
+   * anything sampling once per frame. Cleared by `reset()`.
+   */
+  lastCollision: ObstacleKind | null = null
+
+  /**
+   * Number of distinct collisions since `reset()`.
+   *
+   * Counts *onsets*, not steps in contact — a vehicle parked against a trunk is one collision, not
+   * a hundred and twenty per second. This is what lets a once-per-frame consumer detect a new hit:
+   * `lastCollision` alone cannot, because two consecutive tree hits leave it reading `'tree'`
+   * throughout and the second one would go unnoticed.
+   */
+  collisionCount = 0
+
   private pitchRate = 0
   private flipTimer = 0
+  /**
+   * Seconds left in which further contact still counts as the same collision.
+   *
+   * A plain "was I colliding last step" flag does not work here: the positional resolve leaves the
+   * vehicle just outside the footprint, so a vehicle shoved against a trunk under throttle
+   * alternates blocked/clear every step and every other step looks like a fresh collision.
+   */
+  private collisionGrace = 0
+
+  /** Held state of jump on the previous step, for rising-edge detection. */
+  private jumpHeld = false
+  /** Seconds until another jump is allowed. */
+  private jumpTimer = 0
+
+  /**
+   * Rise per metre travelled under the wheels, from the current ground samples.
+   *
+   * Exposed because the fuel burn is grade-weighted and `FuelSystem` needs the same number the
+   * drive model uses. Computed once per sample rather than recomputed by each consumer — two
+   * independent derivations of the same slope would be free to disagree.
+   */
+  private currentGrade = 0
 
   /** Normalised 0..1 compression per wheel, in WHEEL_OFFSETS order. */
   private readonly compressions = [0, 0, 0, 0]
@@ -124,6 +180,16 @@ export class VehiclePhysics {
   private readonly startX: number
   private readonly startZ: number
 
+  /**
+   * The obstacle world, or undefined for a run with nothing in it.
+   *
+   * Injected as an interface (`ObstacleQuery`) rather than as the concrete `ObstacleField`, which
+   * is what keeps invariant 4 intact: the field owns `InstancedMesh`es, and importing it here
+   * would drag Three.js scene objects into the one class that has to stay headlessly
+   * constructible. Optional so the existing no-obstacle tests and callers keep working unchanged.
+   */
+  private readonly obstacles: ObstacleQuery | undefined
+
   private readonly up = new Vector3()
   private readonly euler = new Euler()
 
@@ -131,10 +197,12 @@ export class VehiclePhysics {
     sampler: HeightSampler,
     startX: number = VEHICLE_START_X,
     startZ: number = VEHICLE_START_Z,
+    obstacles?: ObstacleQuery,
   ) {
     this.sampler = sampler
     this.startX = startX
     this.startZ = startZ
+    this.obstacles = obstacles
     this.reset()
   }
 
@@ -154,6 +222,12 @@ export class VehiclePhysics {
     this.flipped = false
     this.grounded = false
     this.flipTimer = 0
+    this.jumpHeld = false
+    this.jumpTimer = 0
+    this.currentGrade = 0
+    this.lastCollision = null
+    this.collisionCount = 0
+    this.collisionGrace = 0
     this.compressions.fill(0)
     this.syncOrientation()
   }
@@ -161,6 +235,11 @@ export class VehiclePhysics {
   /** Absolute speed in m/s, for the HUD and for steering authority. */
   getSpeed(): number {
     return Math.abs(this.forwardSpeed)
+  }
+
+  /** Rise per metre travelled under the wheels. Drives slope resistance and fuel burn alike. */
+  get grade(): number {
+    return this.currentGrade
   }
 
   /** Normalised suspension compression per wheel — drives the visual wheel travel. */
@@ -185,7 +264,14 @@ export class VehiclePhysics {
     this.sampleGround()
     this.applySuspension(dt)
     this.applyDrive(dt, input)
+    // After the suspension has resolved contact (jump needs `grounded`) but before the position
+    // is integrated, so the impulse takes effect on the step the key was pressed rather than the
+    // next one.
+    this.applyJump(dt, input)
     this.integratePosition(dt)
+    // Last, and after integration: collision has to act on where the vehicle actually ended up.
+    // Resolving before the move would test a position it has already left.
+    this.resolveObstacles(dt)
     this.updateAttitude(dt, input)
     this.updateFlipState(dt)
   }
@@ -207,6 +293,11 @@ export class VehiclePhysics {
       const worldZ = this.position.z - offset.x * sin + offset.z * cos
       this.groundHeights[i] = this.sampler.getHeight(worldX, worldZ)
     }
+
+    // Derived here, with the samples, so drive resistance and fuel burn read the same slope.
+    const front = (this.groundHeights[FRONT_LEFT]! + this.groundHeights[FRONT_RIGHT]!) / 2
+    const rear = (this.groundHeights[REAR_LEFT]! + this.groundHeights[REAR_RIGHT]!) / 2
+    this.currentGrade = (front - rear) / WHEELBASE
   }
 
   /** Throttle, brake, steering, and the resistances that oppose them. */
@@ -221,10 +312,7 @@ export class VehiclePhysics {
 
       // Slope resistance: climbing costs speed, descending gains it. This is what
       // makes the game a *hill* climber rather than a flat racer.
-      const front = (this.groundHeights[FRONT_LEFT]! + this.groundHeights[FRONT_RIGHT]!) / 2
-      const rear = (this.groundHeights[REAR_LEFT]! + this.groundHeights[REAR_RIGHT]!) / 2
-      const grade = (front - rear) / WHEELBASE
-      this.forwardSpeed -= grade * GRAVITY * dt
+      this.forwardSpeed -= this.currentGrade * GRAVITY * dt
 
       this.forwardSpeed -= this.forwardSpeed * ROLLING_FRICTION * dt
     }
@@ -247,6 +335,99 @@ export class VehiclePhysics {
       // is what made the arrow keys feel mirrored.
       this.heading -= clamp(input.steer, -1, 1) * STEER_RATE * grip * falloff * direction * dt
     }
+  }
+
+  /**
+   * Jump: a vertical impulse into the existing suspension model.
+   *
+   * Deliberately *not* a parallel airborne state machine, per M4's acceptance criteria — there is
+   * nothing to enter or leave. The impulse goes straight into `velocity.y`, the springs stop
+   * finding ground on their own, and "landed" remains what it already was: wheel compression
+   * crossing back above zero.
+   *
+   * Gated three ways, and all three are load-bearing:
+   *  - **rising edge**, so holding the key is one jump rather than one per step;
+   *  - **grounded**, so there is no mid-air double jump;
+   *  - **cooldown**, because a landing bounce briefly re-grounds the vehicle, and without it a
+   *    held key would pogo up a hillside on those re-contacts.
+   */
+  private applyJump(dt: number, input: VehicleInputState): void {
+    if (this.jumpTimer > 0) this.jumpTimer = Math.max(0, this.jumpTimer - dt)
+
+    const pressed = input.jump === true
+    const rising = pressed && !this.jumpHeld
+    this.jumpHeld = pressed
+
+    if (rising && this.grounded && this.jumpTimer === 0) {
+      this.velocity.y += JUMP_IMPULSE
+      this.jumpTimer = JUMP_COOLDOWN
+    }
+  }
+
+  /**
+   * Stop the vehicle at anything it has driven into.
+   *
+   * A tree keeps none of the speed and a branch keeps `BRANCH_HIT_SPEED_RETAIN` of it: a trunk is
+   * a wall you were supposed to steer around, while a branch is something you were supposed to
+   * jump, and a dead stop for clipping one would punish harder than the mechanic warrants.
+   *
+   * Both are resolved positionally as well, because scrubbing speed alone still leaves the vehicle
+   * standing inside the geometry it just hit.
+   */
+  private resolveObstacles(dt: number): void {
+    if (this.collisionGrace > 0) this.collisionGrace = Math.max(0, this.collisionGrace - dt)
+    if (!this.obstacles) return
+
+    const hit = this.obstacles.queryBlocking(
+      this.position.x,
+      this.position.z,
+      undersideHeight(this.position.y),
+    )
+    if (!hit) return
+
+    if (this.collisionGrace === 0) this.collisionCount += 1
+    this.collisionGrace = OBSTACLE_COLLISION_GRACE
+    this.lastCollision = hit.kind
+    this.forwardSpeed *=
+      hit.kind === 'tree' ? TREE_HIT_SPEED_RETAIN : BRANCH_HIT_SPEED_RETAIN
+    this.pushOutOf(hit)
+  }
+
+  /**
+   * Move the vehicle to the edge of an obstacle's footprint.
+   *
+   * Resolved to the boundary rather than pushed back a fixed distance: a fixed pushback gives the
+   * vehicle room to re-accelerate before it collides again, which reads as bouncing off a tree over
+   * and over, whereas parking it on the boundary reads as being stopped by one.
+   *
+   * A trunk pushes radially, which lets the player slide around it. A branch pushes along Z only —
+   * its thin axis, and the axis of travel — so clipping the end of one does not fling the vehicle
+   * sideways across the corridor.
+   */
+  private pushOutOf(obstacle: Obstacle): void {
+    // Along Z for both shapes: a trunk's footprint is circular and a branch is only ever resolved
+    // on its thin axis, so the clearance distance is the same expression either way.
+    const reach = obstacle.radius + VEHICLE_FOOTPRINT_RADIUS + OBSTACLE_SEPARATION
+
+    if (obstacle.halfWidth === undefined) {
+      let dx = this.position.x - obstacle.x
+      let dz = this.position.z - obstacle.z
+      let distance = Math.hypot(dx, dz)
+
+      // Dead centre: there is no radial direction to use, so back out along the heading instead.
+      if (distance < 1e-6) {
+        dx = -Math.sin(this.heading)
+        dz = -Math.cos(this.heading)
+        distance = 1
+      }
+
+      this.position.x = obstacle.x + (dx / distance) * reach
+      this.position.z = obstacle.z + (dz / distance) * reach
+      return
+    }
+
+    const side = this.position.z >= obstacle.z ? 1 : -1
+    this.position.z = obstacle.z + side * reach
   }
 
   /**

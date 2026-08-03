@@ -1,4 +1,5 @@
-/* M1 is canvas-only. The HUD and start/game-over screens arrive in M6. */
+/* Canvas plus the minimal M4 fuel/distance readout. The full HUD and the start/game-over
+   screens still arrive in M6 — this is only what fuel needs in order to be visible at all. */
 
 * {
   margin: 0;
@@ -21,4 +22,66 @@ body {
   /* The canvas is the only interactive surface, so suppress the browser's
      touch gestures over it rather than letting a drag scroll the page. */
   touch-action: none;
+}
+
+.hud {
+  position: fixed;
+  top: 18px;
+  left: 18px;
+  /* The canvas underneath is the only thing that wants input; a HUD that swallowed clicks
+     would silently break any future pointer control. */
+  pointer-events: none;
+  font:
+    600 14px/1.4 ui-monospace,
+    "SF Mono",
+    Menlo,
+    Consolas,
+    monospace;
+  color: #f2f7ff;
+  /* Terrain is mid-green and sky is pale blue, so neither a light nor a dark HUD reads on its
+     own — the shadow is what keeps it legible over both. */
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.hud__gauge {
+  width: 190px;
+  height: 13px;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  border-radius: 7px;
+  background: rgba(8, 18, 30, 0.5);
+  overflow: hidden;
+}
+
+.hud__gauge-fill {
+  height: 100%;
+  width: 100%;
+  background: #46c86e;
+  /* Eased so collecting a canister reads as the gauge filling rather than as a jump cut. */
+  transition:
+    width 140ms linear,
+    background-color 220ms ease;
+}
+
+.hud__gauge-fill[data-level='low'] {
+  background: #e8b13a;
+}
+
+.hud__gauge-fill[data-level='critical'] {
+  background: #e0483a;
+}
+
+.hud__readout {
+  display: flex;
+  gap: 14px;
+  margin-top: 7px;
+  /* Tabular figures stop the readout jittering sideways as the digits change. */
+  font-variant-numeric: tabular-nums;
+}
+
+.hud__crash {
+  margin-top: 8px;
+  min-height: 20px;
+  font-size: 17px;
+  letter-spacing: 0.08em;
+  color: #ff8b6b;
 }

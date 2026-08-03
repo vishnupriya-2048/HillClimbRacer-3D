@@ -13,13 +13,13 @@
  *
  * Constants land in the milestone that consumes them rather than being declared up front, so
  * this file grows as the game does. Currently covers M1 (scene, terrain mesh, chase camera),
- * M2 (streaming window) and M3 (vehicle physics and geometry). Still absent because nothing
- * reads them yet: `FUEL_MAX` / `FUEL_BURN_RATE` and the difficulty-ramp scalars, which arrive
- * with the game-state machine in M6.
+ * M2 (streaming window), M3 (vehicle physics and geometry) and M4 (jump, obstacles, fuel and
+ * the difficulty ramp). Still absent because nothing reads them yet: the camera-rig blend
+ * timings (M5) and the game-state/HUD scalars (M6).
  *
- * One deliberate exception to "declared only when consumed": `CHASSIS_CLEARANCE` is defined
- * here but unused until M4's log-clearance test. Vehicle geometry is fixed in M3 on purpose,
- * so obstacle work cannot reopen it — see `task.md`'s M3 design points.
+ * `CHASSIS_CLEARANCE` was the one deliberate exception to "declared only when consumed" — it
+ * was defined in M3, ahead of need, so obstacle work could not reopen vehicle geometry. M4 now
+ * consumes it, in `obstacles/collision.ts`, exactly as intended.
  */
 
 // ---------------------------------------------------------------------------
@@ -317,3 +317,260 @@ export const VEHICLE_START_Z = 60
 export const CHASSIS_COLOR = 0xe8701a
 export const CHASSIS_TRIM_COLOR = 0xb32d1c
 export const WHEEL_COLOR = 0x1c1c20
+
+// ---------------------------------------------------------------------------
+// Difficulty ramp (M4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Metres of travel per +1.0 of difficulty. Ports the 2D law `difficulty = 1 + distance / 100`
+ * (`main.py:87`), rescaled: the 2D "distance" was in pixels-as-metres over a screen 800px wide,
+ * so 100 units was roughly a screen-and-a-bit. 400m here is about two chunks, which is the
+ * distance over which a player can actually *notice* the world getting busier.
+ */
+export const DIFFICULTY_DISTANCE_SCALE = 400
+
+/**
+ * Ceiling on difficulty. The 2D game had none, because nothing it scaled could make the run
+ * impossible. Here difficulty drives obstacle density *and* the fuel margin, and both have a
+ * point past which the game stops being winnable rather than getting harder — so the ramp
+ * flattens instead of running away. Reached at 4.4km.
+ */
+export const DIFFICULTY_MAX = 12
+
+// ---------------------------------------------------------------------------
+// Fuel (M4)
+// ---------------------------------------------------------------------------
+
+/** Tank capacity, in percent. Ported unchanged from `physics.py`'s FUEL_MAX = 100. */
+export const FUEL_MAX = 100
+
+/**
+ * Percent of tank burned per second at full throttle on flat ground.
+ *
+ * The 2D value was FUEL_BURN_RATE = 0.27 *per frame*, which at 60fps is 16.2%/s — a 6-second
+ * tank. That works in a game whose pickups sit ~800px apart but is unusable at 3D scale, where
+ * a leg between canisters is hundreds of metres. 4.0%/s gives a 25-second full tank, ~400m of
+ * travel at the planning cruise speed.
+ */
+export const FUEL_BURN_RATE = 4.0
+
+/**
+ * Braking burns fuel too, at this fraction of the throttle rate. `vehicle.py:81-84` charged
+ * braking the *full* FUEL_BURN_RATE; reduced here because 3D braking is also used for reversing
+ * out of a tree, and charging full price for recovering from a crash punishes twice.
+ */
+export const FUEL_BRAKE_BURN_FRACTION = 0.45
+
+/**
+ * Grade weighting, ported from `main.py:_generate_fuel_pickups`: uphill costs
+ * `1 + grade * 3.0`, downhill `1 - grade * 0.5`, floored so a long descent never makes fuel
+ * effectively free. This is what makes canisters appear sooner before a climb.
+ */
+export const FUEL_UPHILL_PENALTY = 3.0
+export const FUEL_DOWNHILL_BONUS = 0.5
+export const FUEL_LOAD_FLOOR = 0.5
+
+/** Percent added by one canister. 2D added 30 (`main.py:251`); larger here because legs are longer. */
+export const FUEL_PICKUP_AMOUNT = 45
+
+/**
+ * Collection radius in metres. The 2D game used 65px (~8m) against a drawn radius of 10px and
+ * said why: "much more forgiving (especially for steep hills)". Same reasoning, scaled — a tight
+ * radius on rough ground reads as a bug rather than as a miss.
+ */
+export const FUEL_PICKUP_RADIUS = 3.6
+
+/** How high the canister floats above the ground, metres — visible over corridor roughness. */
+export const FUEL_PICKUP_HEIGHT = 1.5
+
+/**
+ * Speed the planner *assumes* while predicting, m/s. This is the real difficulty dial.
+ *
+ * Because burn is per-second and independent of speed, distance-per-litre rises with speed. The
+ * planner therefore predicts at a conservative pace and places the canister past that point, so
+ * a player who averages less than this runs dry and one who pushes past it arrives. MAX_SPEED
+ * is 30, so there is nearly 2x of headroom to earn.
+ */
+export const FUEL_PLAN_CRUISE_SPEED = 16
+
+/** Integration step for the planner's forward march, metres. 2D used DX = 10 px (1.25m). */
+export const FUEL_PLAN_STEP = 4
+
+/**
+ * Metres past the predicted empty point to place the canister. Ports the 2D
+ * `PICKUP_BUFFER_DISTANCE = 225` px at this file's documented 8px/m — and, more importantly,
+ * ports its *comment*: "Distance AFTER empty point to place fuel (forces acceleration)".
+ */
+export const FUEL_PICKUP_BUFFER = 28
+
+/**
+ * How much the buffer grows per point of difficulty above 1.
+ *
+ * **Deliberately the opposite sign to the 2D game.** `main.py:156` scaled the reachable distance
+ * by `1 / (1 + difficulty * 0.2)`, which pulls the canister *closer* as difficulty rises — the
+ * 2D game's fuel got more generous the further you drove. The brief here is harder over time,
+ * so the buffer beyond empty grows instead. `FUEL_REACH_SAFETY` keeps that winnable.
+ */
+export const FUEL_BUFFER_DIFFICULTY_GAIN = 0.35
+
+/**
+ * Hard playability bound: a canister is never placed beyond this fraction of the distance
+ * reachable at MAX_SPEED. Without it, `FUEL_BUFFER_DIFFICULTY_GAIN` would eventually place
+ * canisters past *any* reachable point and the run would become unwinnable rather than hard.
+ * The done-check asserts this bound holds at every difficulty up to DIFFICULTY_MAX.
+ */
+export const FUEL_REACH_SAFETY = 0.8
+
+/** How far ahead of the vehicle the canister chain is kept planned, metres. */
+export const FUEL_PLAN_AHEAD = 700
+
+/** Canisters this far behind the vehicle are retired. Matches the 2D cleanup at camera - 100px. */
+export const FUEL_PRUNE_BEHIND = 260
+
+/** Lateral steps the planner tries when a canister would land inside an obstacle, metres. */
+export const FUEL_NUDGE_STEP = 4
+
+export const FUEL_CANISTER_COLOR = 0xffd21e
+export const FUEL_CANISTER_TRIM_COLOR = 0xd8232a
+
+// ---------------------------------------------------------------------------
+// Obstacles (M4)
+// ---------------------------------------------------------------------------
+
+/** Obstacles attempted per 200x200m chunk at difficulty 1.0. */
+export const OBSTACLE_BASE_PER_CHUNK = 7
+
+/**
+ * Extra obstacles per chunk per point of difficulty, as a fraction of the base count.
+ *
+ * Sized so the ramp spans the *whole* difficulty range: 7 * (1 + 11 * 0.18) ~= 21 at
+ * `DIFFICULTY_MAX`, which is under `OBSTACLE_MAX_PER_CHUNK` and leaves that cap as the backstop it
+ * is meant to be. An earlier 0.55 hit the cap at difficulty 6 — 2km in — so everything past that
+ * point was identically dense and the "harder over time" ramp was dead for most of a long run. A
+ * headless playtest measuring corridor density per difficulty is what surfaced that.
+ */
+export const OBSTACLE_DIFFICULTY_GAIN = 0.18
+
+/**
+ * Ceiling on obstacles per chunk. Bounds two separate things: playability (a corridor can only
+ * absorb so many trunks before steering stops being a solution) and draw calls, across the
+ * 15-chunk obstacle window (3 wide by 5 deep — see OBSTACLE_CHUNKS_LATERAL).
+ *
+ * A backstop, not the ramp: `OBSTACLE_DIFFICULTY_GAIN` is sized so difficulty alone tops out
+ * around 21, leaving this to catch only an absurd difficulty value.
+ */
+export const OBSTACLE_MAX_PER_CHUNK = 26
+
+/** Share of obstacles that are fallen branches rather than trees. */
+export const OBSTACLE_BRANCH_FRACTION = 0.35
+
+/**
+ * Lateral half-width of the obstacle streaming window, in chunks — narrower than the terrain's
+ * `CHUNKS_LATERAL`.
+ *
+ * Terrain needs 2 because a missing *ground* chunk is a hard visible edge. A missing tree 200m off
+ * to the side is not: obstacles are sparse objects against a surface that is already there, so
+ * they can be streamed on a tighter window. Depth still reuses `CHUNKS_AHEAD`/`CHUNKS_BEHIND`,
+ * because obstacles appearing ahead *would* be visible pop-in, and 3 chunks puts that at 600m —
+ * beyond `FOG_FAR`.
+ */
+export const OBSTACLE_CHUNKS_LATERAL = 1
+
+/**
+ * Guaranteed tree-free lane width across the corridor, metres.
+ *
+ * Trees are the unjumpable obstacle, so without this floor a high-difficulty chunk becomes a
+ * wall that no amount of steering gets through — density would stop being "harder" and start
+ * being "impossible". Comfortably wider than CHASSIS_WIDTH (1.9m).
+ */
+export const OBSTACLE_MIN_GAP = 6
+
+/**
+ * Length in metres of one "free lane" band along Z.
+ *
+ * The clear lane guaranteed by `OBSTACLE_MIN_GAP` is reserved per band, from a hash of the band
+ * index alone — so it is a pure function of Z and *every* chunk computes the same reserved lane
+ * for a given stretch of ground. That is what makes the guarantee hold across chunk boundaries:
+ * the corridor straddles chunks ix=0 and ix=-1, and a spawner that only checked its own chunk's
+ * trees could leave two of them, one either side of x=0, closing the lane between them.
+ *
+ * 60m so the lane wanders often enough to force real steering, but not so often that a single
+ * tree's footprint spans several bands.
+ */
+export const OBSTACLE_LANE_BAND_LENGTH = 60
+
+/**
+ * Candidate positions drawn per obstacle slot. A candidate rejected by the gap rule or the
+ * steepness weighting is retried this many times before the slot is abandoned, which is what
+ * lets density rise smoothly instead of collapsing whenever the corridor gets crowded.
+ */
+export const OBSTACLE_PLACEMENT_ATTEMPTS = 8
+
+/** Trunk footprint radius and total height, metres. */
+export const TREE_RADIUS = 0.85
+export const TREE_HEIGHT = 7.5
+
+/** Fraction of TREE_HEIGHT that is bare trunk below the foliage cone. */
+export const TREE_TRUNK_FRACTION = 0.42
+
+/** Branch thickness (half-depth along Z) and half-length across X, metres. */
+export const BRANCH_RADIUS = 0.3
+export const BRANCH_HALF_WIDTH = 2.6
+
+/**
+ * Height of a fallen branch above the ground, metres. **Must stay above CHASSIS_CLEARANCE**
+ * (0.35) or the vehicle drives over it and the jump mechanic is decorative — the done-check
+ * asserts exactly that relationship for every spawned branch.
+ */
+export const BRANCH_HEIGHT = 0.56
+
+/** Fraction of speed retained after a collision. A tree is a wall; a branch is a heavy penalty. */
+export const TREE_HIT_SPEED_RETAIN = 0
+export const BRANCH_HIT_SPEED_RETAIN = 0.25
+
+/**
+ * Slack in metres left between the vehicle and an obstacle it has been pushed out of.
+ *
+ * Zeroing speed is not enough on its own: by the time a collision is detected the position has
+ * already been integrated into the trunk, so without a positional resolve the vehicle sits inside
+ * the mesh. Resolving to the footprint boundary — rather than pushing back a fixed distance —
+ * matters for feel as well as correctness. A fixed pushback ejects the vehicle far enough to
+ * re-accelerate before re-colliding, which reads as bouncing off a tree repeatedly; parking it on
+ * the boundary reads as being stopped by it.
+ */
+export const OBSTACLE_SEPARATION = 0.02
+
+/**
+ * Seconds of grace during which further contact counts as the *same* collision.
+ *
+ * Needed precisely because `OBSTACLE_SEPARATION` parks the vehicle just *outside* the footprint: a
+ * vehicle held against a trunk under throttle then alternates between clear and blocked on
+ * successive steps. Without this, one sustained shove registered hundreds of separate collisions —
+ * a headless playtest counted 988 against a single branch — which would strobe the HUD's crash
+ * message and make any later crash-counting statistic meaningless.
+ */
+export const OBSTACLE_COLLISION_GRACE = 0.4
+
+export const TREE_TRUNK_COLOR = 0x5b4230
+export const TREE_FOLIAGE_COLOR = 0x2f5c2a
+export const BRANCH_COLOR = 0x6b5033
+
+// ---------------------------------------------------------------------------
+// Jump (M4)
+// ---------------------------------------------------------------------------
+
+/**
+ * Upward velocity injected by a jump, m/s. Apex is v^2 / (2 * GRAVITY) = 10.5^2 / 48 ~= 2.3m,
+ * which clears BRANCH_HEIGHT with enough room that a slightly early or late press still works.
+ * Injected into the existing suspension model rather than driving a separate airborne state —
+ * "landed" stays wheel compression crossing zero.
+ */
+export const JUMP_IMPULSE = 10.5
+
+/**
+ * Minimum seconds between jumps. Jump already requires a rising edge *and* ground contact, but
+ * a landing bounce can momentarily re-ground the vehicle; without a cooldown, holding Space
+ * would then pogo it up the hillside.
+ */
+export const JUMP_COOLDOWN = 0.35

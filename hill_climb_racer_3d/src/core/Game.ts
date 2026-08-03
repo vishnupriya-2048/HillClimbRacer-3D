@@ -1,23 +1,28 @@
 import { Object3D } from 'three'
 import { ChaseCamera } from '../camera/ChaseCamera'
+import { FuelField } from '../fuel/FuelField'
+import { FuelSystem } from '../fuel/FuelSystem'
+import { ObstacleField } from '../obstacles/ObstacleField'
+import { ObstacleSpawner } from '../obstacles/ObstacleSpawner'
 import { Lighting } from '../scene/Lighting'
 import { SceneSetup } from '../scene/SceneSetup'
 import { Sky } from '../scene/Sky'
 import { HeightSampler } from '../terrain/HeightSampler'
 import { TerrainManager } from '../terrain/TerrainManager'
+import { Hud } from '../ui/Hud'
 import { Vehicle } from '../vehicle/Vehicle'
 import { VehicleInput } from '../vehicle/VehicleInput'
 import { VehiclePhysics } from '../vehicle/VehiclePhysics'
-import { FIXED_DT, MAX_FRAME_TIME } from './constants'
+import { FIXED_DT, MAX_FRAME_TIME, VEHICLE_START_Z } from './constants'
+import { difficultyAt } from './difficulty'
 import { InputManager } from './InputManager'
 
 /**
  * Orchestrator: owns the scene, the systems, and the loop.
  *
- * M2/M3 scope — streamed terrain and a driveable vehicle. The camera still follows a
- * plain `Object3D`, now slaved to the vehicle's position each frame rather than parked
- * on the surface; keeping that indirection means M5's extra camera rigs attach to a
- * stable target regardless of what drives it.
+ * M2/M3 delivered streamed terrain and a driveable vehicle; M4 adds the world content — obstacles,
+ * jump, fuel and the difficulty ramp. The camera still follows a plain `Object3D` slaved to the
+ * vehicle, so M5's extra rigs attach to a stable target regardless of what drives it.
  */
 export class Game {
   private readonly sceneSetup: SceneSetup
@@ -31,6 +36,21 @@ export class Game {
   private readonly vehicleInput: VehicleInput
   private readonly physics: VehiclePhysics
   private readonly vehicle: Vehicle
+
+  private readonly spawner: ObstacleSpawner
+  private readonly obstacles: ObstacleField
+  private readonly fuel: FuelSystem
+  private readonly fuelField: FuelField
+  private readonly hud: Hud
+
+  /**
+   * Furthest +Z reached, for the odometer and the displayed difficulty.
+   *
+   * Monotonic on purpose: reversing should not wind the trip counter back. Note this is *not* what
+   * the obstacle field scales with — that reads difficulty from each chunk's own position, so the
+   * world stays consistent whichever way the player is facing.
+   */
+  private furthestZ = VEHICLE_START_Z
 
   /** What the camera follows and the shadow frustum centres on. */
   private readonly followTarget = new Object3D()
@@ -56,14 +76,26 @@ export class Game {
     this.sampler = new HeightSampler()
     this.terrain = new TerrainManager(this.sceneSetup.scene, this.sampler)
 
+    this.spawner = new ObstacleSpawner(this.sampler)
+    this.obstacles = new ObstacleField(this.sceneSetup.scene, this.spawner)
+
     this.input = new InputManager()
     this.vehicleInput = new VehicleInput(this.input)
-    this.physics = new VehiclePhysics(this.sampler)
+    // The obstacle field is passed as an `ObstacleQuery`, so the physics gets collision without
+    // ever seeing a mesh.
+    this.physics = new VehiclePhysics(this.sampler, undefined, undefined, this.obstacles)
     this.vehicle = new Vehicle(this.sceneSetup.scene)
 
-    // Build the starting terrain window before the first frame, so the vehicle never
-    // spawns over a hole and the camera never sees empty space on frame one.
+    this.fuel = new FuelSystem()
+    this.fuelField = new FuelField(this.sceneSetup.scene, this.sampler, this.spawner)
+    this.hud = new Hud()
+
+    // Build the starting world before the first frame, so the vehicle never spawns over a hole,
+    // the camera never sees empty space on frame one, and the first canister is already sited
+    // rather than appearing a moment into the run.
     this.terrain.update(this.physics.position.x, this.physics.position.z)
+    this.obstacles.update(this.physics.position.x, this.physics.position.z)
+    this.fuelField.update(this.physics.position.x, this.physics.position.z, 0)
 
     this.followTarget.position.copy(this.physics.position)
     this.followTarget.quaternion.copy(this.physics.orientation)
@@ -101,13 +133,40 @@ export class Game {
 
     this.accumulator += frameTime
     while (this.accumulator >= FIXED_DT) {
-      this.physics.update(FIXED_DT, controls)
+      // Gated, not raw: an empty tank cuts throttle. `gate` returns a copy, so the object
+      // `vehicleInput` reuses across the frame is left intact.
+      const driven = this.fuel.gate(controls)
+      this.physics.update(FIXED_DT, driven)
+      // Burn against the *gated* throttle and the grade the drive model just used, on the same
+      // fixed step. Raw frame time here would make the game cheaper at high frame rates.
+      this.fuel.step(FIXED_DT, driven.throttle, driven.brake, this.physics.grade)
       this.accumulator -= FIXED_DT
     }
 
-    // Stream terrain from the vehicle's own position so ground exists before it is
-    // driven onto, not after.
-    this.terrain.update(this.physics.position.x, this.physics.position.z)
+    const { x: vehicleX, z: vehicleZ } = this.physics.position
+    if (vehicleZ > this.furthestZ) this.furthestZ = vehicleZ
+
+    // Stream from the vehicle's own position so the world exists before it is driven into, not
+    // after. Per frame rather than per step: streaming is presentation, and a chunk boundary
+    // cannot be crossed twice within one frame at any plausible speed.
+    this.terrain.update(vehicleX, vehicleZ)
+    this.obstacles.update(vehicleX, vehicleZ)
+
+    const collected = this.fuelField.update(vehicleX, vehicleZ, frameTime)
+    for (let i = 0; i < collected; i += 1) this.fuel.refill()
+
+    this.hud.update(
+      {
+        fuelFraction: this.fuel.fraction,
+        speed: this.physics.getSpeed(),
+        distance: this.furthestZ - VEHICLE_START_Z,
+        difficulty: difficultyAt(this.furthestZ - VEHICLE_START_Z),
+        nextFuelDistance: this.fuelField.distanceToNextAhead(vehicleZ),
+        lastCollision: this.physics.lastCollision,
+        collisionCount: this.physics.collisionCount,
+      },
+      frameTime,
+    )
 
     this.vehicle.update(this.physics)
     this.followTarget.position.copy(this.physics.position)
@@ -129,6 +188,9 @@ export class Game {
 
   dispose(): void {
     this.stop()
+    this.hud.dispose()
+    this.fuelField.dispose()
+    this.obstacles.dispose()
     this.vehicle.dispose()
     this.input.dispose()
     this.terrain.dispose()

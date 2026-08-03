@@ -12,6 +12,11 @@ const STEER_RIGHT_KEYS = ['ArrowRight', 'KeyD'] as const
  */
 const LEAN_BACK_KEYS = ['KeyQ'] as const
 const LEAN_FORWARD_KEYS = ['KeyE'] as const
+/**
+ * Jump. `InputManager` already calls `preventDefault` for Space, which matters here: without it
+ * the browser scrolls the page on every jump.
+ */
+const JUMP_KEYS = ['Space'] as const
 
 /**
  * Translates held keys into the normalised control state the physics consumes.
@@ -22,7 +27,13 @@ const LEAN_FORWARD_KEYS = ['KeyE'] as const
  */
 export class VehicleInput {
   private readonly input: InputManager
-  private readonly state: VehicleInputState = { throttle: 0, brake: 0, steer: 0, lean: 0 }
+  private readonly state: VehicleInputState = {
+    throttle: 0,
+    brake: 0,
+    steer: 0,
+    lean: 0,
+    jump: false,
+  }
 
   constructor(input: InputManager) {
     this.input = input
@@ -36,6 +47,10 @@ export class VehicleInput {
       this.input.axis(STEER_RIGHT_KEYS) - this.input.axis(STEER_LEFT_KEYS)
     this.state.lean =
       this.input.axis(LEAN_BACK_KEYS) - this.input.axis(LEAN_FORWARD_KEYS)
+    // Held state, not an edge. `VehiclePhysics` does the rising-edge detection, because it runs on
+    // the fixed timestep and this is sampled once per frame — an edge computed here would be
+    // consumed by whichever step happened to look first, or missed entirely on a frame with none.
+    this.state.jump = this.input.axis(JUMP_KEYS) > 0
     return this.state
   }
 }
