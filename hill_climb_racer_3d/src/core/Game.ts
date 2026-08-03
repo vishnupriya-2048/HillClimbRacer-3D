@@ -15,6 +15,7 @@ import { VehicleInput } from '../vehicle/VehicleInput'
 import { VehiclePhysics } from '../vehicle/VehiclePhysics'
 import { FIXED_DT, MAX_FRAME_TIME, VEHICLE_START_Z } from './constants'
 import { difficultyAt } from './difficulty'
+import { GameState, type GameOverReason } from './GameState'
 import { InputManager } from './InputManager'
 
 /**
@@ -42,6 +43,7 @@ export class Game {
   private readonly fuel: FuelSystem
   private readonly fuelField: FuelField
   private readonly hud: Hud
+  private readonly gameState = new GameState()
 
   /**
    * Furthest +Z reached, for the odometer and the displayed difficulty.
@@ -88,7 +90,7 @@ export class Game {
 
     this.fuel = new FuelSystem()
     this.fuelField = new FuelField(this.sceneSetup.scene, this.sampler, this.spawner)
-    this.hud = new Hud()
+    this.hud = new Hud(document.body, () => this.restart())
 
     // Build the starting world before the first frame, so the vehicle never spawns over a hole,
     // the camera never sees empty space on frame one, and the first canister is already sited
@@ -131,8 +133,9 @@ export class Game {
     // exist, so re-reading it every step would be wasted work for identical values.
     const controls = this.vehicleInput.sample()
 
-    this.accumulator += frameTime
-    while (this.accumulator >= FIXED_DT) {
+    let gameOverReason: GameOverReason | null = null
+    if (this.gameState.isPlaying) this.accumulator += frameTime
+    while (this.gameState.isPlaying && this.accumulator >= FIXED_DT) {
       // Gated, not raw: an empty tank cuts throttle. `gate` returns a copy, so the object
       // `vehicleInput` reuses across the frame is left intact.
       const driven = this.fuel.gate(controls)
@@ -141,7 +144,15 @@ export class Game {
       // fixed step. Raw frame time here would make the game cheaper at high frame rates.
       this.fuel.step(FIXED_DT, driven.throttle, driven.brake, this.physics.grade)
       this.accumulator -= FIXED_DT
+      gameOverReason = this.gameState.update({
+        fuelEmpty: this.fuel.isEmpty,
+        flipped: this.physics.flipped,
+      })
     }
+
+    // Never carry simulation debt through the overlay. Otherwise Restart would consume old time
+    // and move the new car before the player sees it.
+    if (!this.gameState.isPlaying) this.accumulator = 0
 
     const { x: vehicleX, z: vehicleZ } = this.physics.position
     if (vehicleZ > this.furthestZ) this.furthestZ = vehicleZ
@@ -149,11 +160,13 @@ export class Game {
     // Stream from the vehicle's own position so the world exists before it is driven into, not
     // after. Per frame rather than per step: streaming is presentation, and a chunk boundary
     // cannot be crossed twice within one frame at any plausible speed.
-    this.terrain.update(vehicleX, vehicleZ)
-    this.obstacles.update(vehicleX, vehicleZ)
+    if (this.gameState.isPlaying) {
+      this.terrain.update(vehicleX, vehicleZ)
+      this.obstacles.update(vehicleX, vehicleZ)
 
-    const collected = this.fuelField.update(vehicleX, vehicleZ, frameTime)
-    for (let i = 0; i < collected; i += 1) this.fuel.refill()
+      const collected = this.fuelField.update(vehicleX, vehicleZ, frameTime)
+      for (let i = 0; i < collected; i += 1) this.fuel.refill()
+    }
 
     this.hud.update(
       {
@@ -167,6 +180,9 @@ export class Game {
       },
       frameTime,
     )
+    if (gameOverReason !== null) {
+      this.hud.showGameOver(gameOverReason, this.furthestZ - VEHICLE_START_Z)
+    }
 
     this.vehicle.update(this.physics)
     this.followTarget.position.copy(this.physics.position)
@@ -184,6 +200,41 @@ export class Game {
     this.sky.update(cameraPosition.x, cameraPosition.y, cameraPosition.z)
 
     this.sceneSetup.render()
+  }
+
+  /** Begin a clean run in the existing scene and renderer; no page reload or resource churn. */
+  private restart(): void {
+    this.gameState.restart()
+    this.input.clear()
+    this.physics.reset()
+    this.fuel.reset()
+    this.fuelField.reset()
+    this.furthestZ = VEHICLE_START_Z
+    this.accumulator = 0
+    this.lastFrameTime = performance.now()
+
+    const { x, z } = this.physics.position
+    this.terrain.update(x, z)
+    this.obstacles.update(x, z)
+    this.fuelField.update(x, z, 0)
+
+    this.vehicle.update(this.physics)
+    this.followTarget.position.copy(this.physics.position)
+    this.followTarget.quaternion.copy(this.physics.orientation)
+    this.chaseCamera.activate(this.sceneSetup.camera, this.followTarget)
+    this.hud.reset()
+    this.hud.update(
+      {
+        fuelFraction: this.fuel.fraction,
+        speed: 0,
+        distance: 0,
+        difficulty: difficultyAt(0),
+        nextFuelDistance: this.fuelField.distanceToNextAhead(z),
+        lastCollision: null,
+        collisionCount: 0,
+      },
+      0,
+    )
   }
 
   dispose(): void {

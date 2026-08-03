@@ -289,16 +289,17 @@ export const TRACK_WIDTH = 1.7
 // --- attitude & failure -----------------------------------------------------
 
 /**
- * Past this angle from vertical the vehicle counts as flipped. Ported unchanged in
- * concept from the 2D game's FLIP_ANGLE_THRESHOLD = pi/2.
+ * Past this angle from world-up the vehicle is in a toppled attitude. The 2D reference used
+ * 90 degrees with no recovery time. In 3D, 80 degrees makes a sustained side/roof landing count
+ * while still requiring the grace window below, so a quick mid-air correction remains playable.
  */
-export const FLIP_ANGLE_THRESHOLD = Math.PI / 2
+export const FLIP_ANGLE_THRESHOLD = (80 * Math.PI) / 180
 
 /**
  * Seconds the vehicle must stay past the flip angle before it is a real flip, so a
  * momentary tumble mid-jump that lands rubber-side-down is survivable.
  */
-export const FLIP_GRACE_TIME = 0.6
+export const FLIP_GRACE_TIME = 0.8
 
 /**
  * Half-life for the chassis settling onto the terrain's slope while grounded.

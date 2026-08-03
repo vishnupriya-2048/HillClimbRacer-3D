@@ -35,7 +35,7 @@ export class InputManager {
 
     // Losing focus mid-key (alt-tab while accelerating) never delivers the keyup, so
     // without this the vehicle would drive off on its own.
-    this.onBlur = () => this.held.clear()
+    this.onBlur = () => this.clear()
 
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
@@ -47,11 +47,16 @@ export class InputManager {
     return codes.some(code => this.held.has(code)) ? 1 : 0
   }
 
+  /** Release every held key, used on focus loss and when a run restarts. */
+  clear(): void {
+    this.held.clear()
+  }
+
   dispose(): void {
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('blur', this.onBlur)
-    this.held.clear()
+    this.clear()
   }
 }
 

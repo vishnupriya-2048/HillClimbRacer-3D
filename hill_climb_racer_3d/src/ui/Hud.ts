@@ -1,4 +1,5 @@
 import type { ObstacleKind } from '../obstacles/collision'
+import type { GameOverReason } from '../core/GameState'
 
 /** Everything the readout draws. Plain data, so `Game` does no DOM work of its own. */
 export interface HudState {
@@ -42,12 +43,15 @@ export class Hud {
   private readonly difficultyLabel: HTMLSpanElement
   private readonly nextFuelLabel: HTMLSpanElement
   private readonly crashLabel: HTMLDivElement
+  private readonly gameOverOverlay: HTMLDivElement
+  private readonly gameOverReason: HTMLParagraphElement
+  private readonly gameOverDistance: HTMLParagraphElement
 
   /** Collision count the flash was last triggered on, so each new hit retriggers it. */
   private shownCollisionCount = 0
   private crashTimer = 0
 
-  constructor(parent: HTMLElement = document.body) {
+  constructor(parent: HTMLElement = document.body, onRestart: () => void = () => undefined) {
     this.root = document.createElement('div')
     this.root.className = 'hud'
 
@@ -76,7 +80,33 @@ export class Hud {
     this.crashLabel.className = 'hud__crash'
 
     this.root.append(gauge, readout, this.crashLabel)
-    parent.appendChild(this.root)
+
+    this.gameOverOverlay = document.createElement('div')
+    this.gameOverOverlay.className = 'game-over'
+    this.gameOverOverlay.hidden = true
+    this.gameOverOverlay.setAttribute('role', 'dialog')
+    this.gameOverOverlay.setAttribute('aria-modal', 'true')
+    this.gameOverOverlay.setAttribute('aria-labelledby', 'game-over-title')
+
+    const panel = document.createElement('div')
+    panel.className = 'game-over__panel'
+    const title = document.createElement('h1')
+    title.id = 'game-over-title'
+    title.textContent = 'GAME OVER'
+    this.gameOverReason = document.createElement('p')
+    this.gameOverReason.className = 'game-over__reason'
+    this.gameOverDistance = document.createElement('p')
+    this.gameOverDistance.className = 'game-over__distance'
+
+    const restartButton = document.createElement('button')
+    restartButton.type = 'button'
+    restartButton.className = 'game-over__restart'
+    restartButton.textContent = 'Restart'
+    restartButton.addEventListener('click', onRestart)
+
+    panel.append(title, this.gameOverReason, this.gameOverDistance, restartButton)
+    this.gameOverOverlay.appendChild(panel)
+    parent.append(this.root, this.gameOverOverlay)
   }
 
   update(state: HudState, dt: number): void {
@@ -96,8 +126,30 @@ export class Hud {
     this.updateCrashFlash(state, dt)
   }
 
+  showGameOver(reason: GameOverReason, distance: number): void {
+    this.gameOverReason.textContent =
+      reason === 'out-of-fuel' ? 'Out of fuel' : 'The car toppled over'
+    this.gameOverDistance.textContent = `Distance: ${Math.max(0, distance).toFixed(0)} m`
+    this.gameOverOverlay.hidden = false
+
+    // Move keyboard focus to the only useful action. requestAnimationFrame is unnecessary here:
+    // removing `hidden` makes the button focusable synchronously.
+    const button = this.gameOverOverlay.querySelector<HTMLButtonElement>('button')
+    button?.focus()
+  }
+
+  reset(): void {
+    this.gameOverOverlay.hidden = true
+    this.gameOverReason.textContent = ''
+    this.gameOverDistance.textContent = ''
+    this.crashLabel.textContent = ''
+    this.shownCollisionCount = 0
+    this.crashTimer = 0
+  }
+
   dispose(): void {
     this.root.remove()
+    this.gameOverOverlay.remove()
   }
 
   /**

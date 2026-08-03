@@ -155,13 +155,26 @@ export class FuelField {
     return this.collect(vehicleX, vehicleZ)
   }
 
+  /** Restore the deterministic pickup chain to its opening leg without replacing GPU resources. */
+  reset(): void {
+    this.clearCanisters()
+    this.lastPlannedX = VEHICLE_START_X
+    this.lastPlannedZ = VEHICLE_START_Z
+    this.isFirstLeg = true
+    this.spin = 0
+  }
+
   dispose(): void {
-    for (const canister of this.canisters) this.parent.remove(canister.group)
-    this.canisters.length = 0
+    this.clearCanisters()
     this.bodyGeometry.dispose()
     this.capGeometry.dispose()
     this.bodyMaterial.dispose()
     this.capMaterial.dispose()
+  }
+
+  private clearCanisters(): void {
+    for (const canister of this.canisters) this.parent.remove(canister.group)
+    this.canisters.length = 0
   }
 
   private planAhead(vehicleZ: number): void {

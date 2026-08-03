@@ -18,6 +18,11 @@ import { burnPerSecond } from './FuelModel'
 export class FuelSystem {
   private fuel = FUEL_MAX
 
+  /** Restore a full tank for a new run. */
+  reset(): void {
+    this.fuel = FUEL_MAX
+  }
+
   /**
    * Reused by `gate()`. Allocating a control state per fixed step would mean 120 short-lived
    * objects a second on the hot path, which the rest of the simulation deliberately avoids —
