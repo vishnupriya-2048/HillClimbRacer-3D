@@ -10,7 +10,9 @@ import {
   TERRAIN_SEED,
   TERRAIN_WAVELENGTH,
   TERRAIN_Z_STRETCH,
+  VEHICLE_START_Z,
 } from '../core/constants'
+import { terrainHeightScaleAt } from '../core/difficulty'
 import { mulberry32, smoothstep } from '../utils/MathUtils'
 
 /**
@@ -54,7 +56,7 @@ export class HeightSampler {
     // regardless of octave count.
     height = (height / amplitudeSum) * TERRAIN_AMPLITUDE
 
-    return height * this.roughnessAt(x)
+    return height * this.roughnessAt(x) * terrainHeightScaleAt(z - VEHICLE_START_Z)
   }
 
   /**

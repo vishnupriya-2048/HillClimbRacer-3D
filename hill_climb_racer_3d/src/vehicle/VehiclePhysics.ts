@@ -86,6 +86,18 @@ export function isFlipAngleExceeded(up: Vector3): boolean {
 }
 
 /**
+ * Signed component of gravity along a slope described by rise/run.
+ *
+ * `sin(atan(grade)) = grade / hypot(1, grade)`: positive uphill grades oppose forward motion,
+ * negative downhill grades add it, and even a near-vertical slope can never contribute more than
+ * gravity. This replaces the small-angle `grade * GRAVITY` approximation, which becomes
+ * unphysical on the harder late-game hills.
+ */
+export function gravityAlongSlope(grade: number): number {
+  return (GRAVITY * grade) / Math.hypot(1, grade)
+}
+
+/**
  * Arcade vehicle model: a point mass supported by four independent height-sampled
  * spring-dampers, with attitude derived from the terrain rather than integrated as
  * full rigid-body angular dynamics.
@@ -310,9 +322,8 @@ export class VehiclePhysics {
       this.forwardSpeed += throttle * ENGINE_ACCEL * dt
       this.forwardSpeed -= brake * BRAKE_ACCEL * dt
 
-      // Slope resistance: climbing costs speed, descending gains it. This is what
-      // makes the game a *hill* climber rather than a flat racer.
-      this.forwardSpeed -= this.currentGrade * GRAVITY * dt
+      // Physical gravity projected along the slope: climbing costs speed, descending gains it.
+      this.forwardSpeed -= gravityAlongSlope(this.currentGrade) * dt
 
       this.forwardSpeed -= this.forwardSpeed * ROLLING_FRICTION * dt
     }

@@ -3,13 +3,13 @@ import {
   FUEL_NUDGE_STEP,
   FUEL_PICKUP_BUFFER,
   FUEL_PICKUP_RADIUS,
-  FUEL_PLAN_CRUISE_SPEED,
   FUEL_PLAN_STEP,
   FUEL_REACH_SAFETY,
   MAX_SPEED,
   TERRAIN_CORRIDOR_HALF_WIDTH,
   TERRAIN_SEED,
 } from '../core/constants'
+import { fuelRequiredPace } from '../core/difficulty'
 import { clamp, mulberry32 } from '../utils/MathUtils'
 import { burnPerSecond } from './FuelModel'
 
@@ -67,12 +67,12 @@ const MARCH_LIMIT = 20000
  * Those bounds hold *structurally*, for any terrain, rather than by numeric luck. The reason is
  * that both are derived from the same monotonically-increasing march, and the ceiling is set in
  * **fuel-budget space** rather than distance space: `reachCeiling` spends
- * `FUEL_REACH_SAFETY * budget` at `MAX_SPEED`, which buys `0.8 * 30 = 24` units of grade-weighted
- * ground against the `16` units that `emptyDistance` buys at `FUEL_PLAN_CRUISE_SPEED`. Since
- * distance grows monotonically with budget, 24 > 16 makes `reachCeiling > emptyDistance` a
+ * `FUEL_REACH_SAFETY * budget` at `MAX_SPEED`, which buys `0.9 * 30 = 27` units of grade-weighted
+ * ground against at most `22` units at the maximum required pace. Since distance grows
+ * monotonically with budget, 27 > 22 makes `reachCeiling > emptyDistance` a
  * certainty. Clamping in distance space instead would leave a real hole: terrain that is cheap
- * over the first leg and steeply expensive beyond it can make `0.8 * maxReach` fall *below*
- * `emptyDistance`, and the two bounds would contradict each other with no valid placement.
+ * over the first leg and steeply expensive beyond it can make a fixed fraction of `maxReach`
+ * fall *below* `emptyDistance`, and the two bounds would contradict each other with no valid placement.
  */
 export class FuelPlanner {
   private readonly sampler: HeightSource
@@ -107,7 +107,7 @@ export class FuelPlanner {
     difficulty: number,
     isBlocked?: BlockedTest,
   ): FuelPlan {
-    const emptyDistance = this.march(x, z, fuelBudget, FUEL_PLAN_CRUISE_SPEED)
+    const emptyDistance = this.march(x, z, fuelBudget, fuelRequiredPace(difficulty))
     const maxReachDistance = this.march(x, z, fuelBudget, MAX_SPEED)
     const reachCeiling = this.march(x, z, fuelBudget * FUEL_REACH_SAFETY, MAX_SPEED)
 

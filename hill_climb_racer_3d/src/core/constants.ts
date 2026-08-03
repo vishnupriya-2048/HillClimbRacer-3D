@@ -95,6 +95,15 @@ export const TERRAIN_GAIN = 0.45
  */
 export const TERRAIN_CORRIDOR_HALF_WIDTH = 26
 
+/** Opening distance that keeps the terrain at its original, approachable profile. */
+export const TERRAIN_DIFFICULTY_START_DISTANCE = 600
+
+/** Distance where the terrain-height challenge reaches its cap. */
+export const TERRAIN_DIFFICULTY_FULL_DISTANCE = 4400
+
+/** Additional late-game height/grade: 0.6 means the capped terrain is 1.6x the opening. */
+export const TERRAIN_DIFFICULTY_HEIGHT_GAIN = 0.6
+
 /** Step used for central-difference normals, in metres. */
 export const NORMAL_EPSILON = 0.35
 
@@ -395,6 +404,9 @@ export const FUEL_PICKUP_HEIGHT = 1.5
  */
 export const FUEL_PLAN_CRUISE_SPEED = 16
 
+/** Required planning pace at maximum difficulty. Below MAX_SPEED so skilled play stays viable. */
+export const FUEL_PLAN_MAX_REQUIRED_SPEED = 22
+
 /** Integration step for the planner's forward march, metres. 2D used DX = 10 px (1.25m). */
 export const FUEL_PLAN_STEP = 4
 
@@ -417,11 +429,10 @@ export const FUEL_BUFFER_DIFFICULTY_GAIN = 0.35
 
 /**
  * Hard playability bound: a canister is never placed beyond this fraction of the distance
- * reachable at MAX_SPEED. Without it, `FUEL_BUFFER_DIFFICULTY_GAIN` would eventually place
- * canisters past *any* reachable point and the run would become unwinnable rather than hard.
- * The done-check asserts this bound holds at every difficulty up to DIFFICULTY_MAX.
+ * reachable at MAX_SPEED. A 10% reserve is intentionally demanding late in the run while still
+ * preventing an impossible placement. The done-check asserts this bound on flat and real terrain.
  */
-export const FUEL_REACH_SAFETY = 0.8
+export const FUEL_REACH_SAFETY = 0.9
 
 /** How far ahead of the vehicle the canister chain is kept planned, metres. */
 export const FUEL_PLAN_AHEAD = 700

@@ -2,8 +2,14 @@ import {
   CHUNK_LENGTH_Z,
   DIFFICULTY_DISTANCE_SCALE,
   DIFFICULTY_MAX,
+  FUEL_PLAN_CRUISE_SPEED,
+  FUEL_PLAN_MAX_REQUIRED_SPEED,
+  TERRAIN_DIFFICULTY_FULL_DISTANCE,
+  TERRAIN_DIFFICULTY_HEIGHT_GAIN,
+  TERRAIN_DIFFICULTY_START_DISTANCE,
   VEHICLE_START_Z,
 } from './constants'
+import { smoothstep } from '../utils/MathUtils'
 
 /**
  * How hard the world should be, given how far the player has travelled.
@@ -25,6 +31,24 @@ import {
 export function difficultyAt(distanceMetres: number): number {
   if (!(distanceMetres > 0)) return 1
   return Math.min(DIFFICULTY_MAX, 1 + distanceMetres / DIFFICULTY_DISTANCE_SCALE)
+}
+
+/** Smooth, capped height/grade multiplier for terrain at a travelled distance. */
+export function terrainHeightScaleAt(distanceMetres: number): number {
+  const progress = smoothstep(
+    TERRAIN_DIFFICULTY_START_DISTANCE,
+    TERRAIN_DIFFICULTY_FULL_DISTANCE,
+    Math.max(0, distanceMetres),
+  )
+  return 1 + progress * TERRAIN_DIFFICULTY_HEIGHT_GAIN
+}
+
+/** Minimum average pace the fuel planner asks of the player at this difficulty. */
+export function fuelRequiredPace(difficulty: number): number {
+  const clamped = Math.max(1, Math.min(DIFFICULTY_MAX, difficulty))
+  const progress = (clamped - 1) / (DIFFICULTY_MAX - 1)
+  return FUEL_PLAN_CRUISE_SPEED +
+    (FUEL_PLAN_MAX_REQUIRED_SPEED - FUEL_PLAN_CRUISE_SPEED) * progress
 }
 
 /**
