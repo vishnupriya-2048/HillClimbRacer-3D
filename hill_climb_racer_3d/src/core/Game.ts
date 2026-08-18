@@ -13,8 +13,8 @@ import { Hud } from '../ui/Hud'
 import { Vehicle } from '../vehicle/Vehicle'
 import { VehicleInput } from '../vehicle/VehicleInput'
 import { VehiclePhysics } from '../vehicle/VehiclePhysics'
-import { FIXED_DT, MAX_FRAME_TIME, VEHICLE_START_Z } from './constants'
-import { difficultyAt } from './difficulty'
+import { FIXED_DT, MAX_FRAME_TIME } from './constants'
+import { difficultyAt, explorationDistance } from './difficulty'
 import { GameState, type GameOverReason } from './GameState'
 import { InputManager } from './InputManager'
 
@@ -46,13 +46,16 @@ export class Game {
   private readonly gameState = new GameState()
 
   /**
-   * Furthest +Z reached, for the odometer and the displayed difficulty.
+   * Furthest the player has ever explored, in any direction, for the odometer and the displayed
+   * difficulty.
    *
-   * Monotonic on purpose: reversing should not wind the trip counter back. Note this is *not* what
-   * the obstacle field scales with — that reads difficulty from each chunk's own position, so the
-   * world stays consistent whichever way the player is facing.
+   * Monotonic on purpose: reversing or backtracking should not wind the trip counter back. Radial
+   * rather than Z-only — this used to track furthest +Z reached, which made the HUD read "no
+   * progress" while driving hard in any other direction. It is a separate tracker from what the
+   * obstacle field scales with, which reads difficulty from each chunk's own position so the world
+   * stays consistent whichever way the player is currently facing; this one only ever grows.
    */
-  private furthestZ = VEHICLE_START_Z
+  private furthestExplorationDistance = 0
 
   /** What the camera follows and the shadow frustum centres on. */
   private readonly followTarget = new Object3D()
@@ -155,7 +158,10 @@ export class Game {
     if (!this.gameState.isPlaying) this.accumulator = 0
 
     const { x: vehicleX, z: vehicleZ } = this.physics.position
-    if (vehicleZ > this.furthestZ) this.furthestZ = vehicleZ
+    const currentExplorationDistance = explorationDistance(vehicleX, vehicleZ)
+    if (currentExplorationDistance > this.furthestExplorationDistance) {
+      this.furthestExplorationDistance = currentExplorationDistance
+    }
 
     // Stream from the vehicle's own position so the world exists before it is driven into, not
     // after. Per frame rather than per step: streaming is presentation, and a chunk boundary
@@ -172,8 +178,8 @@ export class Game {
       {
         fuelFraction: this.fuel.fraction,
         speed: this.physics.getSpeed(),
-        distance: this.furthestZ - VEHICLE_START_Z,
-        difficulty: difficultyAt(this.furthestZ - VEHICLE_START_Z),
+        distance: this.furthestExplorationDistance,
+        difficulty: difficultyAt(this.furthestExplorationDistance),
         nextFuelDistance: this.fuelField.distanceToNextAhead(vehicleZ),
         lastCollision: this.physics.lastCollision,
         collisionCount: this.physics.collisionCount,
@@ -181,7 +187,7 @@ export class Game {
       frameTime,
     )
     if (gameOverReason !== null) {
-      this.hud.showGameOver(gameOverReason, this.furthestZ - VEHICLE_START_Z)
+      this.hud.showGameOver(gameOverReason, this.furthestExplorationDistance)
     }
 
     this.vehicle.update(this.physics)
@@ -209,7 +215,7 @@ export class Game {
     this.physics.reset()
     this.fuel.reset()
     this.fuelField.reset()
-    this.furthestZ = VEHICLE_START_Z
+    this.furthestExplorationDistance = 0
     this.accumulator = 0
     this.lastFrameTime = performance.now()
 

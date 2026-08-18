@@ -18,7 +18,7 @@ import {
   VEHICLE_START_X,
   VEHICLE_START_Z,
 } from '../core/constants'
-import { difficultyAt } from '../core/difficulty'
+import { difficultyAt, explorationDistance } from '../core/difficulty'
 import { VEHICLE_FOOTPRINT_RADIUS } from '../obstacles/collision'
 import type { ObstacleSpawner } from '../obstacles/ObstacleSpawner'
 import type { HeightSampler } from '../terrain/HeightSampler'
@@ -181,7 +181,7 @@ export class FuelField {
     let legs = 0
     while (this.lastPlannedZ < vehicleZ + FUEL_PLAN_AHEAD && legs < MAX_LEGS_PER_UPDATE) {
       const budget = this.isFirstLeg ? FUEL_MAX : FUEL_PICKUP_AMOUNT
-      const difficulty = difficultyAt(this.lastPlannedZ - VEHICLE_START_Z)
+      const difficulty = difficultyAt(explorationDistance(this.lastPlannedX, this.lastPlannedZ))
 
       const plan = this.planner.planNextFrom(
         this.lastPlannedX,

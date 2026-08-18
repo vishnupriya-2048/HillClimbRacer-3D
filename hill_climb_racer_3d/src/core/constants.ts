@@ -467,7 +467,7 @@ export const OBSTACLE_DIFFICULTY_GAIN = 0.18
 /**
  * Ceiling on obstacles per chunk. Bounds two separate things: playability (a corridor can only
  * absorb so many trunks before steering stops being a solution) and draw calls, across the
- * 15-chunk obstacle window (3 wide by 5 deep — see OBSTACLE_CHUNKS_LATERAL).
+ * 25-chunk obstacle window (5 wide by 5 deep — see OBSTACLE_CHUNKS_LATERAL).
  *
  * A backstop, not the ramp: `OBSTACLE_DIFFICULTY_GAIN` is sized so difficulty alone tops out
  * around 21, leaving this to catch only an absurd difficulty value.
@@ -478,16 +478,16 @@ export const OBSTACLE_MAX_PER_CHUNK = 26
 export const OBSTACLE_BRANCH_FRACTION = 0.35
 
 /**
- * Lateral half-width of the obstacle streaming window, in chunks — narrower than the terrain's
- * `CHUNKS_LATERAL`.
+ * Lateral half-width of the obstacle streaming window, in chunks — matches terrain's
+ * `CHUNKS_LATERAL` exactly.
  *
- * Terrain needs 2 because a missing *ground* chunk is a hard visible edge. A missing tree 200m off
- * to the side is not: obstacles are sparse objects against a surface that is already there, so
- * they can be streamed on a tighter window. Depth still reuses `CHUNKS_AHEAD`/`CHUNKS_BEHIND`,
- * because obstacles appearing ahead *would* be visible pop-in, and 3 chunks puts that at 600m —
- * beyond `FOG_FAR`.
+ * Used to be narrower (1) on the reasoning that a missing tree 200m off to the side is not the
+ * hard visible edge a missing *ground* chunk is. That left obstacles populating a narrower band
+ * than the terrain itself streams, so a player exploring sideways drove past the point where trees
+ * stopped existing while the ground kept going — a visible asymmetry, and part of the same
+ * "fixed direction" bug the omnidirectional-exploration arc exists to fix (task.md Slice 1).
  */
-export const OBSTACLE_CHUNKS_LATERAL = 1
+export const OBSTACLE_CHUNKS_LATERAL = 2
 
 /**
  * Guaranteed tree-free lane width across the corridor, metres.

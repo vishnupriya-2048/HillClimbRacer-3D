@@ -855,7 +855,7 @@ test('ObstacleField: streams a bounded window and finds the obstacles it placed'
   field.update(0, 0);
   let checked = 0;
   for (let iz = 0; iz <= CHUNKS_AHEAD; iz += 1) {
-    for (const obstacle of spawner.spawnForChunk(0, iz, chunkDifficulty(iz))) {
+    for (const obstacle of spawner.spawnForChunk(0, iz, chunkDifficulty(0, iz))) {
       assert.ok(
         field.queryBlocking(obstacle.x, obstacle.z, undersideHeight(obstacle.groundY)) !== null,
         `field missed its own ${obstacle.kind} at (${obstacle.x.toFixed(1)}, ${obstacle.z.toFixed(1)})`,
@@ -904,7 +904,7 @@ test('ObstacleField: an obstacle straddling a chunk seam is still found', async 
   let seamCases = 0;
   for (let iz = 0; iz <= 6; iz += 1) {
     for (const ix of [0, -1]) {
-      for (const obstacle of spawner.spawnForChunk(ix, iz, chunkDifficulty(iz))) {
+      for (const obstacle of spawner.spawnForChunk(ix, iz, chunkDifficulty(ix, iz))) {
         const seamZ = (iz + 1) * CHUNK_LENGTH_Z;
         const seamX = (ix + 1) * CHUNK_WIDTH_X;
 
@@ -954,7 +954,7 @@ test('ObstacleSpawner.footprintBlocked agrees with the rule the vehicle collides
 
   let centres = 0;
   for (let iz = 0; iz <= 5; iz += 1) {
-    const obstacles = spawner.spawnForChunk(0, iz, chunkDifficulty(iz));
+    const obstacles = spawner.spawnForChunk(0, iz, chunkDifficulty(0, iz));
 
     for (const obstacle of obstacles) {
       assert.ok(

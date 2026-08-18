@@ -192,7 +192,7 @@ export class ObstacleField implements ObstacleQuery {
 
   private build(indexX: number, indexZ: number): ObstacleChunk {
     // Difficulty from the chunk's own position, so the chunk is a pure function of where it is.
-    const obstacles = this.spawner.spawnForChunk(indexX, indexZ, chunkDifficulty(indexZ))
+    const obstacles = this.spawner.spawnForChunk(indexX, indexZ, chunkDifficulty(indexX, indexZ))
 
     const trees = obstacles.filter(obstacle => obstacle.kind === 'tree')
     const branches = obstacles.filter(obstacle => obstacle.kind === 'branch')

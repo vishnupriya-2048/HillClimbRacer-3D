@@ -153,7 +153,7 @@ export class ObstacleSpawner {
     const bounds = chunkBoundsCovering(x, z, radius, this.bounds)
     for (let ix = bounds.minX; ix <= bounds.maxX; ix += 1) {
       for (let iz = bounds.minZ; iz <= bounds.maxZ; iz += 1) {
-        for (const obstacle of this.spawnForChunk(ix, iz, chunkDifficulty(iz))) {
+        for (const obstacle of this.spawnForChunk(ix, iz, chunkDifficulty(ix, iz))) {
           if (overlapsFootprint(obstacle, x, z, radius)) return true
         }
       }

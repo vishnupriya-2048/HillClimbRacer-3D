@@ -1,5 +1,6 @@
 import {
   CHUNK_LENGTH_Z,
+  CHUNK_WIDTH_X,
   DIFFICULTY_DISTANCE_SCALE,
   DIFFICULTY_MAX,
   FUEL_PLAN_CRUISE_SPEED,
@@ -7,9 +8,23 @@ import {
   TERRAIN_DIFFICULTY_FULL_DISTANCE,
   TERRAIN_DIFFICULTY_HEIGHT_GAIN,
   TERRAIN_DIFFICULTY_START_DISTANCE,
+  VEHICLE_START_X,
   VEHICLE_START_Z,
 } from './constants'
 import { smoothstep } from '../utils/MathUtils'
+
+/**
+ * How far the player has explored, in any direction, from the start line.
+ *
+ * The single source of truth every difficulty consumer (terrain scale, obstacle density, fuel
+ * pace) reads instead of independently deriving a distance. Radial rather than Z-only: driving
+ * -Z or purely laterally is exploring exactly as much as driving +Z is, so the world must get
+ * harder there too. Before this existed, three separate Z-only reads meant the game was only
+ * ever "exploratory" along +Z.
+ */
+export function explorationDistance(x: number, z: number): number {
+  return Math.hypot(x - VEHICLE_START_X, z - VEHICLE_START_Z)
+}
 
 /**
  * How hard the world should be, given how far the player has travelled.
@@ -57,14 +72,18 @@ export function fuelRequiredPace(difficulty: number): number {
  * A chunk has to be a pure function of where it is: one retired out of the streaming window and
  * rebuilt later must come back identical, or its obstacles shuffle whenever the player recrosses a
  * boundary. Taking difficulty from the chunk's centre gives that, and yields the requested ramp for
- * free — ground further along +Z is simply denser ground.
+ * free — ground further from the start in any direction is simply denser ground.
+ *
+ * Takes both chunk indices, not just the Z one: a chunk far to the side and near the start Z is
+ * genuinely far from the start line, and must read as such.
  *
  * Shared by `ObstacleField` (which builds the chunk) and `ObstacleSpawner.footprintBlocked` (which
  * re-derives a not-yet-streamed chunk so the fuel planner can avoid its trees). They must agree
  * exactly: a canister checked against a sparser version of a chunk than the one it lands in is a
  * canister that ends up inside a trunk.
  */
-export function chunkDifficulty(indexZ: number): number {
+export function chunkDifficulty(indexX: number, indexZ: number): number {
+  const centreX = indexX * CHUNK_WIDTH_X + CHUNK_WIDTH_X / 2
   const centreZ = indexZ * CHUNK_LENGTH_Z + CHUNK_LENGTH_Z / 2
-  return difficultyAt(centreZ - VEHICLE_START_Z)
+  return difficultyAt(explorationDistance(centreX, centreZ))
 }
